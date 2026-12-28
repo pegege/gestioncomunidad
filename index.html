@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<base target="_top">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sorteos de cromos</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--azul:#1d3a9e;--azul2:#142a75;--amarillo:#ffd034;--papel:#eef1fa;--tinta:#18203a;--gris:#59627d;--linea:#c3cbe3;--rojo:#b3261e;--verde:#16703f}
@@ -61,12 +62,17 @@ body.cargando{cursor:progress} body.cargando main{opacity:.6;pointer-events:none
 <div id="aviso" role="status" aria-live="polite"></div>
 
 <script>
-const ARRANQUE = <?!= datos ?>;
+// Datos públicos de la aplicación. El secreto de cliente NO va aquí: se queda en Apps Script.
+const API = 'https://script.google.com/macros/s/AKfycbz3PydLmghpzNxZ-rCjHGy4j9JL937z01NjERMecdIGz1iqcL0POgMSTE186gSxkS3w3g/exec';
+const CLIENT_ID = '922527869640-7lq4uks2n3ddmdu5jk5c3hb8n8go5vu7.apps.googleusercontent.com';
+const RESPONSABLE = 'Pablo García Gallego';
+const CORREO_CONTACTO = 'pablogarciagallego3@gmail.com';
+const PAGINA = location.origin + location.pathname.replace(/index\.html$/, '');
 const CLAVE = 'sorteos_token';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const ESTADOS = { abierto: 'Abierto', cerrado: 'Cerrado', finalizado: 'Finalizado', cancelado: 'Cancelado' };
-let token = ARRANQUE.token || leerToken(), yo = null, sorteos = [], actual = null, relojAviso;
+let token = leerToken(), yo = null, sorteos = [], actual = null, relojAviso;
 
 function leerToken() { try { return localStorage.getItem(CLAVE) || ''; } catch (e) { return ''; } }
 function guardarToken(t) {
@@ -81,24 +87,27 @@ function avisar(texto, mal) {
   relojAviso = setTimeout(() => a.style.display = 'none', mal ? 6000 : 3500);
 }
 
-function llamar(accion, datos) {
+async function llamar(accion, datos) {
   document.body.classList.add('cargando');
-  return new Promise((ok, mal) => {
-    google.script.run
-      .withSuccessHandler(r => {
-        document.body.classList.remove('cargando');
-        if (r && r.ok) return ok(r.datos);
-        if (r && r.sesion === false) { guardarToken(''); pintarPortada(r.error); }
-        else avisar(r ? r.error : 'Algo ha fallado. Inténtalo de nuevo.', true);
-        mal(r);
-      })
-      .withFailureHandler(() => {
-        document.body.classList.remove('cargando');
-        avisar('No hay conexión con el servidor. Inténtalo de nuevo.', true);
-        mal();
-      })
-      .api(token, accion, datos || {});
-  });
+  let r;
+  try {
+    // Sin cookies: así no influye qué cuentas de Google haya abiertas en el navegador.
+    const resp = await fetch(API, {
+      method: 'POST', credentials: 'omit',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ token, accion, datos: datos || {} })
+    });
+    r = await resp.json();
+  } catch (e) {
+    avisar('No hay conexión con el servidor. Inténtalo de nuevo.', true);
+    throw { ok: false, red: true };
+  } finally {
+    document.body.classList.remove('cargando');
+  }
+  if (r.ok) return r.datos;
+  if (r.sesion === false) { guardarToken(''); pintarPortada(r.error); }
+  else avisar(r.error || 'Algo ha fallado. Inténtalo de nuevo.', true);
+  throw r;
 }
 
 const esAdmin = () => yo.rol === 'admin' || yo.rol === 'superadmin';
@@ -108,7 +117,7 @@ const foto = s => s.imagen
   ? `<img class="foto" alt="" referrerpolicy="no-referrer" src="https://drive.google.com/thumbnail?id=${encodeURIComponent(s.imagen)}&sz=w800">`
   : `<div class="foto" aria-hidden="true">${s.totalNumeros}</div>`;
 
-const enlacePrivacidad = () => `<a href="${esc(ARRANQUE.urlPrivacidad)}" target="_blank" rel="noopener">Política de privacidad</a>`;
+const enlacePrivacidad = () => `<a href="?pagina=privacidad" target="_blank" rel="noopener">Política de privacidad</a>`;
 
 /* ---------- Vistas ---------- */
 function pintarPortada(error) {
@@ -116,9 +125,23 @@ function pintarPortada(error) {
   $('#vista').innerHTML = `<div class="portada"><div class="panel"><h2>Sorteos de cromos</h2>
     <p>Elige tu número y participa en los sorteos de cromos de fútbol.</p>
     ${error ? `<p class="cancelado">${esc(error)}</p>` : ''}
-    ${ARRANQUE.urlLogin ? `<a class="boton p" href="${esc(ARRANQUE.urlLogin)}" target="_top">Entrar con Google</a>` : ''}
+    <button class="p" data-a="entrar">Entrar con Google</button>
     <p class="peq" style="margin-bottom:0">${enlacePrivacidad()}</p>
     </div></div>`;
+}
+
+function pintarPrivacidad() {
+  document.title = 'Privacidad - Sorteos de cromos';
+  $('#vista').innerHTML = `<div class="panel" style="max-width:720px;margin:auto"><h2>Política de privacidad de Sorteos de cromos</h2>
+    <p><b>Responsable:</b> ${esc(RESPONSABLE)}<br><b>Contacto:</b> ${esc(CORREO_CONTACTO)}</p>
+    <h3>Qué datos guardamos</h3><p>Tu nombre y correo de Google, el teléfono que escribes, la fecha de alta, tu rol y los números que eliges en cada sorteo. No recibimos tu contraseña de Google ni accedemos a tus correos, contactos o archivos.</p>
+    <h3>Para qué los usamos</h3><p>Para identificarte, gestionar tu participación y avisarte si ganas. Los tratamos porque son necesarios para la participación que solicitas. No los usamos para publicidad ni los vendemos.</p>
+    <h3>Quién los ve</h3><p>Los administradores ven tu nombre, correo, teléfono y números. Los demás participantes no ven quién ha elegido cada número. Si ganas, verán tu nombre y la inicial de tu apellido.</p>
+    <p>Los datos se almacenan en servicios de Google, que pueden estar fuera de tu país. Esta página está alojada en GitHub Pages y usa tipografías de Google, así que GitHub y Google pueden registrar tu dirección IP al abrirla.</p>
+    <h3>Cuánto tiempo los guardamos</h3><p>Hasta que pidas su eliminación o dejen de ser necesarios para gestionar los sorteos.</p>
+    <h3>Tus derechos</h3><p>Puedes pedir el acceso, la corrección, la eliminación, la limitación o la portabilidad de tus datos, u oponerte a su uso, escribiendo al correo de contacto. En España también puedes reclamar ante la Agencia Española de Protección de Datos (aepd.es).</p>
+    <h3>En tu navegador</h3><p>Guardamos un identificador para mantener tu sesión abierta hasta 7 días. Se borra al pulsar «Salir».</p>
+    <a class="boton" href="./">Ir a los sorteos</a></div>`;
 }
 
 function pintarCabecera(activa) {
@@ -208,6 +231,37 @@ function pintarUsuarios(lista) {
       <td><select data-c="estado" data-email="${esc(u.email)}" aria-label="Estado de ${esc(u.nombre)}" ${d}>${op(['activo', 'bloqueado'], u.estado)}</select></td></tr>`; }).join('')}</table></div>`;
 }
 
+/* ---------- Entrar con Google ---------- */
+function entrar() {
+  const state = crypto.randomUUID();
+  sessionStorage.setItem('sorteos_state', state);
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+    client_id: CLIENT_ID, redirect_uri: PAGINA, response_type: 'code',
+    scope: 'openid email profile', prompt: 'select_account', state
+  });
+}
+
+async function volverDeGoogle(q) {
+  const esperado = sessionStorage.getItem('sorteos_state');
+  sessionStorage.removeItem('sorteos_state');
+  history.replaceState(null, '', PAGINA); // quita el código de la barra de direcciones
+  if (q.get('error')) return pintarPortada('Has cancelado el inicio de sesión.');
+  if (!esperado || q.get('state') !== esperado) return pintarPortada('El inicio de sesión ha caducado. Vuelve a entrar.');
+  $('#vista').innerHTML = '<p class="gris">Entrando…</p>';
+  try { guardarToken((await llamar('login', { code: q.get('code'), redirectUri: PAGINA })).token); }
+  catch (e) { return pintarPortada(e.error || 'No se ha podido entrar. Inténtalo de nuevo.'); }
+  await arrancar();
+}
+
+async function arrancar() {
+  try { await irInicio(); }
+  catch (e) {
+    if (e instanceof Error) throw e;
+    if (e.sesion !== false) $('#vista').innerHTML = `<div class="panel"><p>${esc(e.error || 'No se han podido cargar los sorteos.')}</p>
+      <div class="acciones"><button class="p" data-a="lista">Reintentar</button><button data-a="salir">Salir</button></div></div>`;
+  }
+}
+
 /* ---------- Acciones ---------- */
 async function irInicio() {
   const d = await llamar('inicio');
@@ -216,6 +270,7 @@ async function irInicio() {
 }
 
 const acciones = {
+  entrar,
   lista: irInicio,
   nuevo: pintarNuevo,
   perfil: () => pintarPerfil(false),
@@ -293,9 +348,11 @@ document.addEventListener('change', async e => {
   catch (err) { if (err && err.sesion !== false) acciones.usuarios().catch(callar); }
 });
 
-if (ARRANQUE.token) guardarToken(ARRANQUE.token);
-try { google.script.history.replace(null, {}, ''); } catch (e) {}
-token ? irInicio().catch(callar) : pintarPortada(ARRANQUE.error);
+const consulta = new URLSearchParams(location.search);
+if (consulta.get('pagina') === 'privacidad') pintarPrivacidad();
+else if (consulta.has('code') || consulta.has('error')) volverDeGoogle(consulta).catch(callar);
+else if (token) arrancar().catch(callar);
+else pintarPortada();
 </script>
 </body>
 </html>
